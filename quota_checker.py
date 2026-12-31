@@ -6,14 +6,16 @@
   flm          : 每天 1000万 tokens / 08:00 重置
   Groq         : 每天 20万 tokens
   Plugsky      : 每天 5万 tokens
+  Coarena      : pricing=0 免费模型 / 00:00 UTC 重置（北京时间 08:00）
 
-仅使用 Python 标准库。用法: python quota_checker.py [-h]
+仅使用 Python 标准库。用法: python quota_checker.py [-h] [--json]
 """
 
+import json
 import sys
 import unicodedata
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import List
 
 
@@ -21,7 +23,7 @@ from typing import List
 class Service:
     name: str
     quota: str
-    period: str  # "daily" | "yearly"
+    period: str  # "daily" | "daily_utc" | "yearly"
     reset_hour: int = 0
     reset_minute: int = 0
     note: str = ""
@@ -47,6 +49,14 @@ SERVICES: List[Service] = [
         quota="每天 20万 tokens",
         period="daily",
         note="每天 00:00 重置（以本机本地时间计）",
+    ),
+    Service(
+        name="Coarena",
+        quota="pricing=0 免费模型",
+        period="daily_utc",
+        reset_hour=0,
+        reset_minute=0,
+        note="00:00 UTC 重置（北京时间 08:00）；30 RPM / 2 并发，账号日上限未公布；请求会被存档，只派非敏感",
     ),
     Service(
         name="Plugsky",
@@ -84,6 +94,11 @@ def next_yearly_reset(now: datetime) -> datetime:
 def next_reset(service: Service, now: datetime) -> datetime:
     if service.period == "daily":
         return next_daily_reset(now, service.reset_hour, service.reset_minute)
+    if service.period == "daily_utc":
+        now_utc = now.astimezone(timezone.utc) if now.tzinfo else now.replace(tzinfo=timezone.utc)
+        target_utc = next_daily_reset(now_utc, service.reset_hour, service.reset_minute)
+        local = target_utc.astimezone(now.tzinfo) if now.tzinfo else target_utc.astimezone().replace(tzinfo=None)
+        return local
     if service.period == "yearly":
         return next_yearly_reset(now)
     raise ValueError(f"未知周期: {service.period}")
@@ -128,11 +143,27 @@ def render(now: datetime) -> str:
     return "\n".join(lines)
 
 
+def render_json(now: datetime) -> str:
+    rows = []
+    for svc in SERVICES:
+        nr = next_reset(svc, now)
+        rows.append({
+            "service": svc.name,
+            "quota": svc.quota,
+            "next_reset_local": nr.strftime("%Y-%m-%d %H:%M"),
+            "countdown_seconds": max(0, int((nr - now).total_seconds())),
+            "note": svc.note,
+        })
+    return json.dumps({"now": now.strftime("%Y-%m-%d %H:%M:%S"), "services": rows},
+                      ensure_ascii=False, indent=2)
+
+
 def main(argv: List[str]) -> int:
     if "-h" in argv or "--help" in argv:
         print(__doc__)
         return 0
-    print(render(datetime.now()))
+    now = datetime.now()
+    print(render_json(now) if "--json" in argv else render(now))
     return 0
 
 
