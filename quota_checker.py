@@ -7,6 +7,7 @@
   Groq         : 每天 20万 tokens
   Plugsky      : 每天 5万 tokens
   Coarena      : pricing=0 免费模型 / 00:00 UTC 重置（北京时间 08:00）
+  DreamPrompting: 滚动24小时 50万 tokens + 5000次请求（无固定重置时刻）
 
 仅使用 Python 标准库。用法: python quota_checker.py [-h] [--json]
 """
@@ -23,7 +24,7 @@ from typing import List
 class Service:
     name: str
     quota: str
-    period: str  # "daily" | "daily_utc" | "yearly"
+    period: str  # "daily" | "daily_utc" | "yearly" | "rolling"
     reset_hour: int = 0
     reset_minute: int = 0
     note: str = ""
@@ -59,6 +60,12 @@ SERVICES: List[Service] = [
         note="00:00 UTC 重置（北京时间 08:00）；30 RPM / 2 并发，账号日上限未公布；请求会被存档，只派非敏感",
     ),
     Service(
+        name="DreamPrompting",
+        quota="滚动24h 50万 tokens",
+        period="rolling",
+        note="滚动 24 小时窗口：500,000 tokens + 5,000 次请求，无固定重置时刻，用量随时间滑出窗口；100 请求/分钟，单请求输入上限 5,000 tokens；忙时免费账号可能被暂停，只派非敏感",
+    ),
+    Service(
         name="Plugsky",
         quota="每天 5万 tokens",
         period="daily",
@@ -91,7 +98,7 @@ def next_yearly_reset(now: datetime) -> datetime:
     return target
 
 
-def next_reset(service: Service, now: datetime) -> datetime:
+def next_reset(service: Service, now: datetime):
     if service.period == "daily":
         return next_daily_reset(now, service.reset_hour, service.reset_minute)
     if service.period == "daily_utc":
@@ -101,6 +108,8 @@ def next_reset(service: Service, now: datetime) -> datetime:
         return local
     if service.period == "yearly":
         return next_yearly_reset(now)
+    if service.period == "rolling":
+        return None  # 滚动窗口无固定重置时刻
     raise ValueError(f"未知周期: {service.period}")
 
 
@@ -128,13 +137,17 @@ def render(now: datetime) -> str:
     lines.append("-" * (col1 + col2 + col3 + 14))
     for svc in SERVICES:
         nr = next_reset(svc, now)
-        cd = format_countdown(nr - now)
-        lines.append(
-            pad(svc.name, col1)
-            + pad(svc.quota, col2)
-            + pad(nr.strftime("%Y-%m-%d %H:%M"), col3)
-            + cd
-        )
+        if nr is None:
+            lines.append(pad(svc.name, col1) + pad(svc.quota, col2)
+                         + pad("滚动窗口", col3) + "—")
+        else:
+            cd = format_countdown(nr - now)
+            lines.append(
+                pad(svc.name, col1)
+                + pad(svc.quota, col2)
+                + pad(nr.strftime("%Y-%m-%d %H:%M"), col3)
+                + cd
+            )
     lines.append("-" * (col1 + col2 + col3 + 14))
     lines.append("备注:")
     for svc in SERVICES:
@@ -150,8 +163,8 @@ def render_json(now: datetime) -> str:
         rows.append({
             "service": svc.name,
             "quota": svc.quota,
-            "next_reset_local": nr.strftime("%Y-%m-%d %H:%M"),
-            "countdown_seconds": max(0, int((nr - now).total_seconds())),
+            "next_reset_local": nr.strftime("%Y-%m-%d %H:%M") if nr else None,
+            "countdown_seconds": max(0, int((nr - now).total_seconds())) if nr else None,
             "note": svc.note,
         })
     return json.dumps({"now": now.strftime("%Y-%m-%d %H:%M:%S"), "services": rows},

@@ -4,8 +4,9 @@
 
 ## 功能
 
-- 内置服务：腾讯 TokenHub、flm、Groq、Coarena、Plugsky
+- 内置服务：腾讯 TokenHub、flm、Groq、Coarena、DreamPrompting、Plugsky
 - Coarena 按 00:00 UTC 重置，自动换算成本机本地时间显示
+- DreamPrompting 为滚动 24 小时窗口（50 万 tokens + 5000 次），无固定重置时刻，表格显示「滚动窗口」、JSON 里 `next_reset_local` 为 null
 - `--json` 输出，方便脚本/定时任务消费
 - 仅 Python 标准库，无需 API Key，不联网、不上传凭证
 
